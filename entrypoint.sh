@@ -26,7 +26,7 @@ rm -f /etc/supervisor/panel.d/*.conf
 cp "/usr/local/share/backpack-railway/panel-$XRAY_PANEL.conf" /etc/supervisor/panel.d/
 
 if [ "$XRAY_PANEL" = rebecca ]; then
-    echo "Rebecca node mode: no panel runs here; your Rebecca panel manages this node on port 62050, through the tunnel or directly (REBECCA_NODE_PUBLIC=true)."
+    echo "Rebecca node mode: no panel runs here; your Rebecca panel manages this node on port ${REBECCA_NODE_PORT:-62050} (REBECCA_NODE_PORT), through the tunnel or directly (REBECCA_NODE_PUBLIC=true)."
 elif [ ! -f "/etc/x-ui/x-ui.db" ]; then
     echo "Creating new database with admin/admin on port 2053..."
     cd /app && ./x-ui setting -username admin -password admin -port 2053

@@ -82,6 +82,9 @@ COPY apply-link.sh /usr/local/bin/apply-link.sh
 COPY conn-test.sh /usr/local/bin/conn-test.sh
 COPY panel-config.sh /usr/local/bin/panel-config.sh
 COPY rebecca-node.py /usr/local/bin/rebecca-node.py
+# The command the Rebecca panel's "Restart service" / "Update service" buttons make the node run
+# (the node looks for `rebecca-node` in PATH and /usr/local/bin). The node itself is in /opt/rebecca/node.
+COPY rebecca-node-cli.sh /usr/local/bin/rebecca-node
 COPY panel-sanaei.conf panel-rebecca.conf /usr/local/share/backpack-railway/
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY entrypoint.sh /entrypoint.sh
@@ -89,7 +92,7 @@ COPY entrypoint.sh /entrypoint.sh
 # fake_systemctl.sh calls a bare `supervisorctl`, which only finds its socket through a
 # config in one of its default locations - point /etc/supervisord.conf at ours.
 RUN chmod +x /usr/bin/systemctl /usr/bin/journalctl /usr/local/bin/apply-link.sh /usr/local/bin/conn-test.sh \
-             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /entrypoint.sh \
+             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /usr/local/bin/rebecca-node /entrypoint.sh \
     && ln -sf /etc/supervisor/conf.d/supervisord.conf /etc/supervisord.conf
 
 # Ports for the platform: 2053 = 3x-ui panel (not used by the Rebecca node), 7777 = BackPack web panel

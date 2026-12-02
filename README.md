@@ -183,7 +183,8 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 | `BACKPACK_VERSION` | No | `latest` | BackPack version used at build time, e.g. `v1.8.5` |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
 | `REBECCA_NODE_BUNDLE` | In node mode | empty | The **Node install bundle** your Rebecca panel gives for this node, whole: certificate and private key. See [Setting up the Rebecca node](#setting-up-the-rebecca-node). **Keep it secret.** |
-| `REBECCA_NODE_PUBLIC` | No | `false` | Node mode only. `true`: the panel connects to port `62050` directly, without the tunnel. See [Connecting directly](#connecting-directly-without-the-tunnel-railway) |
+| `REBECCA_NODE_PORT` | No | `62050` | Node mode only. The port the node listens on: the one the panel connects to, the one a Railway TCP Proxy must point at, the one the tunnel forwards to. A number from `1` to `65535`; not `62051` (Xray's API, used by the node itself) and not `PANEL_PORT` |
+| `REBECCA_NODE_PUBLIC` | No | `false` | Node mode only. `true`: the panel connects to the node's port directly, without the tunnel. See [Connecting directly](#connecting-directly-without-the-tunnel-railway) |
 
 - An invalid `PANEL_*` value is ignored and the reason is printed in the log.
 - If you leave `PANEL_PATH` or `PANEL_PASSWORD` unset, a **new value is generated on every deploy or restart** and printed once in the log (on Fly.io: `fly logs`), between two `=====` lines.
@@ -220,6 +221,8 @@ You need a working Rebecca panel. **The panel connects to the node** (not the ot
 ```
 
 The first `127.0.0.1:` makes port `62060` reachable only from the Iran server itself, not from the internet. `62060` avoids a clash with a node that may already use `62050` on that server; any free port works.
+
+If you changed `REBECCA_NODE_PORT`, use it instead of `62050` on the right of the `=`.
 
 If your **panel is on another server** (or runs in Docker without host networking, so its `127.0.0.1` does not reach the tunnel server): write `62060=127.0.0.1:62050`, open port `62060` in the tunnel server's firewall for the panel's IP only, and in step 2 use the tunnel server's address instead of `127.0.0.1`.
 
@@ -280,7 +283,7 @@ If you do not want the tunnel for now, the panel can connect straight to the nod
 REBECCA_NODE_PUBLIC=true
 ```
 
-2. In Railway: **Settings → Networking → TCP Proxy**, enter port `62050` and redeploy. Railway gives you an address and a port, such as `xxxx.proxy.rlwy.net:11105`.
+2. In Railway: **Settings → Networking → TCP Proxy**, enter the node's port (`62050`, or what `REBECCA_NODE_PORT` is) and redeploy. Railway gives you an address and a port, such as `xxxx.proxy.rlwy.net:11105`: it is shown as `xxxx.proxy.rlwy.net:11105 → :62050`, the first part is what the outside uses and `62050` is the node's port.
 3. The log repeats them:
 
 ```text
@@ -288,7 +291,7 @@ REBECCA_NODE_PUBLIC=true
 [rebecca-node] In your Rebecca panel give this node the address xxxx.proxy.rlwy.net and the control port 11105.
 ```
 
-4. In your Rebecca panel set the node's **address** and **control port** to these, then press reconnect.
+4. In your Rebecca panel set the node's **address** and **control port** to these (`xxxx.proxy.rlwy.net` and `11105`, **not** `62050`), then press reconnect.
 
 If it does not connect, check from the panel's server that the address is open:
 
@@ -310,7 +313,8 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - The panel reads users' traffic from the node every few seconds. While the node stays up, traffic made during a panel outage is kept and counted later; but **if the node restarts or is redeployed, traffic the panel has not read yet is not counted** (rebecca-node does not save it when it stops).
 - A node that starts without saved data (no volume, or a new one) numbers its usage reports from the current time. Otherwise the numbers would start at `1` again and the Rebecca panel would not count the new traffic.
 - Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These, and updating the Xray core from the panel, have not been tested.
-- Do **not** use the node's **reboot, restart service and update service** buttons in the panel; they expect a normal server.
+- The node's **Restart service** button in the panel works: the node runs the `rebecca-node` command of this container, which restarts the node program (a few seconds; the panel reconnects by itself). On a panel with nothing else going on, a second press can be ignored: the panel gives it the number of the one before and the node, which remembers the numbers it has seen, answers from memory without restarting. Make any other change in the panel first, or run `rebecca-node restart` in the container's shell. **Update service** changes nothing: the node is part of the image, and the log says so. To use another version, deploy again (see below). Do **not** use **Reboot host**; it expects a normal server.
+- The same command works in the container's shell: `rebecca-node status`, `restart`, `down`, `up`, `version`.
 - Versions are pinned: rebecca-node `v1.8.0` and Xray `v26.5.9` (tested with panel `v1.9.5`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
 
 ---
@@ -345,7 +349,7 @@ On the Iran server, **Forwarded Ports** decides which public port goes to which 
 
 > **A bare `443` does not mean "any port".** It means something must really listen on `127.0.0.1:443` inside the container. If your inbound is on `2002`, write `443=127.0.0.1:2002`.
 
-- An inbound's port must not be `7777` (BackPack panel). With 3x-ui, `2053` (the panel) and `2096` (its subscription server) are taken too; in node mode, `62050` and `62051`.
+- An inbound's port must not be `7777` (BackPack panel). With 3x-ui, `2053` (the panel) and `2096` (its subscription server) are taken too; in node mode, the node's port (`62050`, see `REBECCA_NODE_PORT`) and `62051`.
 - If an inbound needs **UDP**: on the Iran server turn on `Manage → Edit → Forward UDP` and run `ufw allow <port>/udp`.
 - For the **real client IP**: first turn on **Accept Proxy Protocol** in the inbound, then `Manage → Edit → Real client IP` on the Iran server. The reverse order breaks every connection. **Do not turn it on for the tunnel that carries a Rebecca node's port** (see [Notes on the node](#notes-on-the-node)).
 - Do not tunnel the admin panel port (2053).
@@ -480,6 +484,9 @@ fly machine list                                     # must show exactly ONE mac
 | Inbounds vanished after a deploy | No Volume (see [Persistence](#persistence)). If they vanished right after changing `XRAY_PANEL`: 3x-ui and Rebecca have separate data; switch back to see the others |
 | `ERROR: XRAY_PANEL is '…'` and the container keeps restarting | Set `XRAY_PANEL` to `sanaei` or `rebecca`, or remove it |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE is not set` | The variable is empty and no bundle is saved in the volume. Set the [install bundle](#setting-up-the-rebecca-node) and deploy. The tunnel and the BackPack panel work meanwhile |
+| `[rebecca-node] NOT STARTED: REBECCA_NODE_PORT …` | The variable is not a number from `1` to `65535`, or it is `62051` or the same as `PANEL_PORT`. Fix or remove it (empty means `62050`) |
+| `[rebecca-node] NOTE: the Railway TCP Proxy points at port …` | The TCP Proxy and the node disagree on the port. Make the proxy's port the node's port (or set `REBECCA_NODE_PORT` to the proxy's) and deploy again |
+| In the panel: `context deadline exceeded` or `Connection reset by peer`, with `REBECCA_NODE_PUBLIC=true` | The address and port in the panel must be the TCP Proxy's **outside** ones (`xxxx.proxy.rlwy.net` and `11105`), not the node's port and not the HTTP domain (`….up.railway.app`, which cannot carry the node's connection). The proxy's port must be the node's port, and you must deploy again after changing it. The log line `give this node the address …` shows the right values |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | The text is incomplete. Paste both blocks, `CERTIFICATE` and `PRIVATE KEY`, each from its `-----BEGIN` line to its `-----END` line |
 | The node shows an error in the Rebecca panel, such as `node gRPC dial failed … context deadline exceeded` | Check in this order: is the tunnel connected? Is the node's port in Forwarded Ports (`127.0.0.1:62060=127.0.0.1:62050`)? Do the node's address and control port in the panel match it? Is `Real client IP` off? Is `REBECCA_NODE_BUNDLE` the latest bundle of this node? Does the container log show `starting rebecca-node`? Then press "Reconnect" |
 | Rebecca: users' links show `{SERVER_IP}` or a wrong address | In your panel, set **Address** and **Port** of the host ([step 5](#setting-up-the-rebecca-node)) |
@@ -504,7 +511,8 @@ fly machine list                                     # must show exactly ONE mac
 | `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), runs `panel-config.sh`, then `exec supervisord` |
 | `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
 | `panel-sanaei.conf` / `panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
-| `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE`, saves it in the volume (mode `0600`) and runs `rebecca-node` |
+| `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
+| `rebecca-node-cli.sh` | Installed as the command `rebecca-node`, which the panel's "Restart service" and "Update service" buttons make the node run (the real one needs Docker or systemd). `restart`, `up`, `down`, `status`, `version` act on supervisord; `update` and the others say that the node is part of the image |
 | `rebecca.sha256` | Checksums of the node and Xray downloads |
 | `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
 | `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK` (and `TUNNEL_NAME`, `TUNNEL_HOST`). Exit code `4` ("created but not connected yet") counts as success |
