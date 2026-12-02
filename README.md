@@ -293,6 +293,8 @@ REBECCA_NODE_PUBLIC=true
 
 4. In your Rebecca panel set the node's **address** and **control port** to these (`xxxx.proxy.rlwy.net` and `11105`, **not** `62050`), then press reconnect.
 
+A few seconds after the start (with the TCP Proxy set up) the log says whether the node can be reached through the proxy: `OK: the node answers through the Railway TCP Proxy at xxxx.proxy.rlwy.net:11105`, or `NOT REACHABLE …` with the reason and what to check. It tries for about four minutes, from inside the container, so an `OK` proves the path works, while a `NOT REACHABLE` that is the only sign of trouble is not final: if the panel connects, ignore it.
+
 If it does not connect, check from the panel's server that the address is open:
 
 ```bash
@@ -485,6 +487,7 @@ fly machine list                                     # must show exactly ONE mac
 | `ERROR: XRAY_PANEL is '…'` and the container keeps restarting | Set `XRAY_PANEL` to `sanaei` or `rebecca`, or remove it |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE is not set` | The variable is empty and no bundle is saved in the volume. Set the [install bundle](#setting-up-the-rebecca-node) and deploy. The tunnel and the BackPack panel work meanwhile |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_PORT …` | The variable is not a number from `1` to `65535`, or it is `62051` or the same as `PANEL_PORT`. Fix or remove it (empty means `62050`) |
+| `[rebecca-node] NOT REACHABLE through the Railway TCP Proxy …` | The proxy accepts the connection but nothing answers behind it (`connected, but the connection was closed without a TLS answer`), although the node answers inside the container. Check that the TCP Proxy's port is the node's port, that no `PORT` variable sends it elsewhere, and deploy again after changing the proxy |
 | `[rebecca-node] NOTE: the Railway TCP Proxy points at port …` | The TCP Proxy and the node disagree on the port. Make the proxy's port the node's port (or set `REBECCA_NODE_PORT` to the proxy's) and deploy again |
 | In the panel: `context deadline exceeded` or `Connection reset by peer`, with `REBECCA_NODE_PUBLIC=true` | The address and port in the panel must be the TCP Proxy's **outside** ones (`xxxx.proxy.rlwy.net` and `11105`), not the node's port and not the HTTP domain (`….up.railway.app`, which cannot carry the node's connection). The proxy's port must be the node's port, and you must deploy again after changing it. The log line `give this node the address …` shows the right values |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | The text is incomplete. Paste both blocks, `CERTIFICATE` and `PRIVATE KEY`, each from its `-----BEGIN` line to its `-----END` line |

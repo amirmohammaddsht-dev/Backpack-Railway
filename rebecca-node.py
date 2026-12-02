@@ -15,11 +15,14 @@ Variables:
     REBECCA_NODE_PUBLIC  true: no tunnel. The node's port accepts connections from outside (on
                          Railway through a TCP Proxy). The node only lets in a client holding the key
                          of its bundle (mutual TLS). Default: false, local connections only.
+                         With a Railway TCP Proxy the log then says, a few seconds after the start,
+                         whether the node can be reached through it (OK, or NOT REACHABLE and why).
 
 Everything the node keeps is under /var/lib/rebecca-node, a link to /etc/x-ui/rebecca-node.
 """
 import os
 import re
+import socket
 import ssl
 import sys
 import time
@@ -184,6 +187,97 @@ def how_to_connect(public, port):
             % (port, port))
 
 
+WATCH_FILE = "/run/rebecca-node-watch.pid"
+WATCH_SECONDS = 240     # how long to try
+WATCH_EVERY = 15
+
+
+def answers_tls(host, port):
+    """None if a TLS server answers at host:port (the node does, and then asks for a client
+    certificate); otherwise why not."""
+    try:
+        raw = socket.create_connection((host, port), timeout=6)
+    except OSError as err:
+        return "cannot connect: %s" % (err.strerror or err)
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.wrap_socket(raw).close()
+        return None
+    except ssl.SSLEOFError:
+        return "connected, but the connection was closed without a TLS answer"
+    except ssl.SSLError as err:      # an alert from the other side: a TLS server did answer
+        return None if "ALERT" in str(err).upper() else "TLS error: %s" % err
+    except OSError as err:           # reset, timeout
+        return "connected, but no TLS answer (%s)" % (err.strerror or err or "timeout")
+    finally:
+        raw.close()
+
+
+def watch(port, domain, outer, proxied):
+    """Say, in the log, whether the node can be reached through the Railway TCP Proxy. It runs
+    beside the node for a few minutes, from inside the container."""
+    me = str(os.getpid())
+    with open(WATCH_FILE, "w") as f:
+        f.write(me)
+    address = "%s:%s" % (domain, outer)
+    started = time.time()
+    time.sleep(8)
+    told = None
+    while time.time() - started < WATCH_SECONDS:
+        try:
+            with open(WATCH_FILE) as f:
+                if f.read().strip() != me:    # a newer start of the node has its own check
+                    return
+        except OSError:
+            return
+        local = answers_tls("127.0.0.1", port)
+        if local is not None:
+            # the node is not up yet (or it is not listening): not the proxy's doing
+            if time.time() - started > 60 and told != "local":
+                say("The node does not answer on port %d inside the container (%s)." % (port, local))
+                told = "local"
+        else:
+            result = answers_tls(domain, int(outer))
+            if result is None:
+                say("OK: the node answers through the Railway TCP Proxy at %s. Give your Rebecca "
+                    "panel this address and the control port %s." % (address, outer))
+                return
+            if told != result:
+                told = result
+                say("NOT REACHABLE through the Railway TCP Proxy %s (%s), although the node "
+                    "answers on port %d inside the container. Check:" % (address, result, port))
+                say("  - the TCP Proxy must point at port %d (Railway says: %s);"
+                    % (port, proxied or "not set"))
+                if os.environ.get("PORT") not in (None, "", str(port)):
+                    say("  - the variable PORT is set to %s: Railway has been reported to send the "
+                        "TCP Proxy to PORT when it is set; remove it or set it to %d;"
+                        % (os.environ["PORT"], port))
+                say("  - after changing the proxy, deploy again. This check runs inside the "
+                    "container; if the panel connects, ignore it.")
+        time.sleep(WATCH_EVERY)
+
+
+def start_watch(port, domain, outer, proxied):
+    """Starts watch() as a process of its own, which the node's exec does not replace."""
+    child = os.fork()
+    if child:
+        os.waitpid(child, 0)
+        return
+    try:
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        devnull = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(devnull, 0)
+        watch(port, domain, outer, proxied)
+    except BaseException:
+        pass
+    finally:
+        os._exit(0)
+
+
 def run():
     port = node_port()
     public = wants_public()
@@ -208,6 +302,11 @@ def run():
     )
     say("starting rebecca-node %s on %s:%d" % (version, host, port))
     how_to_connect(public, port)
+    proxied, domain, outer = (os.environ.get("RAILWAY_TCP_" + name, "")
+                              for name in ("APPLICATION_PORT", "PROXY_DOMAIN", "PROXY_PORT"))
+    if public and domain and re.fullmatch(r"[0-9]{1,5}", outer):
+        sys.stdout.flush()
+        start_watch(port, domain, outer, proxied)
     os.execve(NODE_BIN, [NODE_BIN], env)
 
 

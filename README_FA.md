@@ -359,6 +359,8 @@ REBECCA_NODE_PUBLIC=true
 
 4. در پنل ربکا **آدرس** و **پورت کنترل** نود را همین‌ها بگذار (`xxxx.proxy.rlwy.net` و `11105`، **نه** `62050`) و «اتصال مجدد» را بزن.
 
+چند ثانیه بعد از شروع (وقتی TCP Proxy تنظیم شده) لاگ می‌گوید نود از راه پروکسی در دسترس هست یا نه: `OK: the node answers through the Railway TCP Proxy at xxxx.proxy.rlwy.net:11105` یا `NOT REACHABLE …` با دلیل و چیزهایی که باید بررسی شود. حدود چهار دقیقه و از داخل کانتینر امتحان می‌کند؛ پس `OK` یعنی مسیر کار می‌کند، ولی `NOT REACHABLE` به‌تنهایی قطعی نیست: اگر پنل وصل می‌شود نادیده‌اش بگیر.
+
 اگر وصل نشد، روی سرور پنل ببین آدرس باز است:
 
 </div>
@@ -573,6 +575,7 @@ fly machine list                                     # باید دقیقاً ی�
 | `ERROR: XRAY_PANEL is '…'` و کانتینر مدام ری‌استارت می‌شود | `XRAY_PANEL` را `sanaei` یا `rebecca` بگذار، یا پاکش کن |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE is not set` | متغیر خالی است و در Volume هم بسته‌ای ذخیره نشده. [بستهٔ نصب](#راهاندازی-نود-ربکا) را بگذار و دیپلوی کن. تونل و پنل BackPack در این حالت هم کار می‌کنند |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_PORT …` | متغیر عددی از `1` تا `65535` نیست، یا `62051` است، یا برابر `PANEL_PORT`. درستش کن یا پاکش کن (خالی یعنی `62050`) |
+| `[rebecca-node] NOT REACHABLE through the Railway TCP Proxy …` | پروکسی اتصال را قبول می‌کند ولی پشتش چیزی جواب نمی‌دهد (`connected, but the connection was closed without a TLS answer`)، در حالی که نود داخل کانتینر جواب می‌دهد. بررسی کن پورت TCP Proxy همان پورت نود باشد، متغیر `PORT` آن را جای دیگری نفرستد، و بعد از تغییر پروکسی دوباره دیپلوی کن |
 | `[rebecca-node] NOTE: the Railway TCP Proxy points at port …` | TCP Proxy و نود روی پورت توافق ندارند. پورت پروکسی را پورت نود بگذار (یا `REBECCA_NODE_PORT` را برابر پورت پروکسی کن) و دوباره دیپلوی کن |
 | در پنل: `context deadline exceeded` یا `Connection reset by peer`، با `REBECCA_NODE_PUBLIC=true` | آدرس و پورت در پنل باید مقدارهای **بیرونیِ** TCP Proxy باشند (`xxxx.proxy.rlwy.net` و `11105`)، نه پورت نود و نه دامنهٔ HTTP (`….up.railway.app` که اتصال نود را عبور نمی‌دهد). پورت پروکسی باید پورت نود باشد و بعد از عوض کردنش باید دوباره دیپلوی کنی. خط لاگ `give this node the address …` مقدارهای درست را نشان می‌دهد |
 | `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | متن ناقص است. هر دو بخش `CERTIFICATE` و `PRIVATE KEY` را کامل، از خط `-----BEGIN` تا خط `-----END`، بچسبان |
