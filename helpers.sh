@@ -132,6 +132,8 @@ install_one() {
         [ -s "$stage/payload/libcronet.so" ] || die "libcronet.so is missing or empty in $ASSET"
         chmod 0644 "$stage/payload/libcronet.so"
     fi
+    # Archives carry the uid of whoever packed them; the helpers belong to root, like everything BackPack runs.
+    chown -R 0:0 "$stage/payload" 2>/dev/null || true
     mv "$stage/payload" "$dir"
     rm -rf "$stage"
     say "installed $tool $VERSION in $dir"
