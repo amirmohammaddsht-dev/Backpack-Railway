@@ -35,6 +35,11 @@ else
     cd /app && ./x-ui setting -port 2053
 fi
 
+# BackPack's protocol helpers (BP_HELPERS, installed while the image was built): say in the log, with
+# one line each, which ones are there and run. Only a report: the build already refuses an image whose
+# helpers are missing, so this never stops the container.
+/usr/local/bin/helpers.sh verify || echo "WARNING: a BackPack helper is missing or does not run (see [helpers] above): the Connection Test will skip the rows that need it."
+
 # BackPack web panel: write its settings (path, password, port) from the PANEL_* variables.
 /usr/local/bin/panel-config.sh
 

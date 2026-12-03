@@ -1,13 +1,32 @@
+# Stage 1 - a glibc runtime, nothing else. BackPack's NaiveProxy and sing-box helpers are built for glibc,
+# and the image below is Alpine (musl): without these files they fail with "No such file or directory"
+# (the missing loader), and the Connection Test shows their rows as Skipped. Only six small files are
+# taken (about 3.6 MB); they go to the places glibc looks in, which musl never uses.
+FROM debian:bookworm-slim AS glibc
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) M=x86_64-linux-gnu;  LD_DIR=/lib64; LD=ld-linux-x86-64.so.2 ;; \
+      arm64) M=aarch64-linux-gnu; LD_DIR=/lib;   LD=ld-linux-aarch64.so.1 ;; \
+      *) echo "unsupported architecture: $(dpkg --print-architecture)"; exit 1 ;; \
+    esac; \
+    mkdir -p "/out/usr/lib/$M" "/out$LD_DIR"; \
+    for f in "$LD" libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 libgcc_s.so.1; do \
+      cp -L "/lib/$M/$f" "/out/usr/lib/$M/$f"; \
+    done; \
+    cp -L "/lib/$M/$LD" "/out$LD_DIR/$LD"
+
+# Stage 2 - the image that runs.
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
 # The base image brings the Sanaei panel (3x-ui). The Rebecca node is added below, and the
 # variable XRAY_PANEL picks at start which of the two runs.
 
 # Only what runs here: supervisor runs every process, gawk is what the log colouring in
-# fake_journalctl.sh is written for. bash and curl are already in the base image.
+# fake_journalctl.sh is written for. bash and curl are already in the base image. xz unpacks
+# NaiveProxy's release archive (helpers.sh).
 # Everything else this image used to install (git, jq, wget, sqlite, libc6-compat) is gone:
 # BackPack is now a static release binary, not a cloned repository.
-RUN apk add --no-cache supervisor bash curl gawk \
+RUN apk add --no-cache supervisor bash curl gawk xz \
     && mkdir -p /etc/supervisor/conf.d /etc/supervisor/custom.d /etc/supervisor/panel.d /etc/systemd/system /etc/backpack /var/log \
     # BackPack calls sudo; there is nobody to elevate to in a container
     && printf '#!/bin/bash\nexec "$@"\n' > /usr/bin/sudo && chmod +x /usr/bin/sudo \
@@ -42,6 +61,29 @@ RUN set -eux; \
     tar -xzf "$ASSET" backpack; \
     install -m 0755 backpack /usr/local/bin/backpack; \
     rm -f "$ASSET" SHA256SUMS backpack
+
+# BackPack's protocol helpers: NaiveProxy + sing-box (Native / HTTP2) and Xray (XHTTP, REALITY / Vision).
+# Without them the Connection Test shows those rows as Skipped. BackPack's own installer installs them
+# when it runs with BP_HELPERS=naive,xray; this image never runs that installer (the binary above is put
+# in place directly, and the installer refuses NaiveProxy on musl), so helpers.sh does the same step:
+# the same pinned releases, SHA256 checks and directories,
+#     /usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/<tool>
+# which is the only place BackPack looks.
+#   naive,xray (default)  NaiveProxy + sing-box + Xray
+#   naive                 NaiveProxy + sing-box          xray       Xray only
+#   (empty)               no helpers
+# Change it with a build argument, or with the variable BP_HELPERS in Railway -> Variables (Railway hands
+# its variables to the build as build arguments, and a change of value rebuilds this step).
+# The last command fails the BUILD when a helper is missing, empty, of another version or does not run, so a
+# failed download can never end in an image that "succeeds" without its helpers.
+ARG BP_HELPERS=naive,xray
+ENV BP_HELPERS=${BP_HELPERS}
+COPY --from=glibc /out/ /
+COPY helpers.sh /usr/local/bin/helpers.sh
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/helpers.sh; \
+    /usr/local/bin/helpers.sh install; \
+    /usr/local/bin/helpers.sh verify
 
 # Rebecca node (XRAY_PANEL=rebecca): rebecca-node, which a Rebecca panel on another server
 # manages, and the Xray it runs. Both are pinned, and rebecca.sha256 holds the checksum of every
