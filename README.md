@@ -347,6 +347,22 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - The test link carries the test's secret: keep it in Variables or secrets like `TUNNEL_LINK`, and not in your fork.
 - The rows **Naive / HTTP2**, **XHTTP / TLS** and **REALITY / Vision** need the helpers that `BP_HELPERS` installs (on by default, see [Protocol helpers](#protocol-helpers-bp_helpers)). If they are still *Skipped*, look for the `[helpers]` lines in the log.
 
+### What each row needs
+
+The image brings everything a container can bring. A few rows also need something that only the host, or the Iran server, can give. The first `[connection-test]` line of the log says what this host grants.
+
+| Row | Needs | From where |
+|---|---|---|
+| TCP, TCP MUX, Stealth, WS, WSS, WS MUX, WSS MUX, KCP FEC, QUIC, UDP | nothing special | any container |
+| Naive / HTTP2, XHTTP / TLS | the helpers (sing-box + NaiveProxy, Xray) | this image: `BP_HELPERS` (default `naive,xray`) |
+| REALITY / Vision | Xray, and a cover site that works | Xray: this image. The cover is chosen by the **Iran server**: it tries `www.microsoft.com`, `www.bing.com` and `www.apple.com` and skips the row, saying why, if none works from there. Nothing here changes that |
+| PCK, Direct PCK, Spoof | raw sockets (`CAP_NET_RAW`) | Docker grants it by default |
+| Direct xDi, xDi + FEC, SNI | `NET_ADMIN` and `/dev/net/tun`, plus `ip` and `tc` | `ip` and `tc` (iproute2): this image. The capability and the device: only the host (Docker: `--cap-add NET_ADMIN --device /dev/net/tun`) |
+| Direct GRE | the same, plus the kernel's `ip_gre` module | the host's kernel |
+| every Direct row | the Iran server must reach this container's address directly (raw packets, any port) | the network in front of the container: behind a proxy or NAT these rows cannot work |
+
+Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exist` or `Operation not permitted` for the Direct xDi, xDi + FEC, SNI and GRE rows, and they come out *Down*. That is the host's limit, not a missing package.
+
 ---
 
 ## Port forwarding
@@ -521,7 +537,7 @@ fly machine list                                     # must show exactly ONE mac
 
 | File | Role |
 |---|---|
-| `Dockerfile` | Two stages: a throw-away Debian stage that supplies a small glibc runtime, then the 3x-ui image, which installs `supervisor bash curl gawk xz`, downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (`BP_HELPERS`, through `helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
+| `Dockerfile` | Two stages: a throw-away Debian stage that supplies a small glibc runtime, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (`BP_HELPERS`, through `helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
 | `helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray) as `BP_HELPERS` asks: the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
 | `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`helpers.sh verify`, never stops the container), runs `panel-config.sh`, then `exec supervisord` |
 | `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
@@ -531,7 +547,7 @@ fly machine list                                     # must show exactly ONE mac
 | `rebecca.sha256` | Checksums of the node and Xray downloads |
 | `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
 | `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK` (and `TUNNEL_NAME`, `TUNNEL_HOST`). Exit code `4` ("created but not connected yet") counts as success |
-| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message) and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
+| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
 | `fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
 | `fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
 | `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |

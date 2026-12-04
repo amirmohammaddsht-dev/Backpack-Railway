@@ -421,6 +421,22 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - لینک تست رازِ همان تست را دارد؛ مثل `TUNNEL_LINK` فقط در Variables یا secretها نگهش دار، نه در Fork.
 - ردیف‌های **Naive / HTTP2**، **XHTTP / TLS** و **REALITY / Vision** به هسته‌هایی نیاز دارند که `BP_HELPERS` نصب می‌کند (به‌طور پیش‌فرض روشن است، [BP_HELPERS](#bp_helpers)). اگر باز هم *Skipped* بودند، در لاگ دنبال خط‌های `[helpers]` بگرد.
 
+### هر ردیف چه چیزی لازم دارد
+
+ایمیج هر چیزی را که یک کانتینر می‌تواند بیاورد می‌آورد. چند ردیف چیزی هم لازم دارند که فقط **میزبان** (هاست) یا **سرور ایران** می‌تواند بدهد. اولین خط `[connection-test]` در لاگ می‌گوید این میزبان چه چیزی به کانتینر داده است.
+
+| ردیف | چه چیزی لازم دارد | از کجا |
+|---|---|---|
+| TCP، TCP MUX، Stealth، WS، WSS، WS MUX، WSS MUX، KCP FEC، QUIC، UDP | چیز خاصی نه | هر کانتینری |
+| Naive / HTTP2، XHTTP / TLS | هسته‌های کمکی (sing-box + NaiveProxy، Xray) | همین ایمیج: `BP_HELPERS` (پیش‌فرض `naive,xray`) |
+| REALITY / Vision | Xray و یک سایت پوششی (cover) که کار کند | Xray: همین ایمیج. cover را **سرور ایران** انتخاب می‌کند: `www.microsoft.com`، `www.bing.com` و `www.apple.com` را امتحان می‌کند و اگر هیچ‌کدام از آنجا کار نکرد، ردیف را با ذکر دلیل Skipped می‌کند. چیزی در این ایمیج این را عوض نمی‌کند |
+| PCK، Direct PCK، Spoof | سوکت خام (`CAP_NET_RAW`) | Docker به‌طور پیش‌فرض می‌دهد |
+| Direct xDi، xDi + FEC، SNI | `NET_ADMIN` و `/dev/net/tun` و همچنین `ip` و `tc` | `ip` و `tc` (iproute2): همین ایمیج. دسترسی و دستگاه `tun`: فقط میزبان (در Docker: `--cap-add NET_ADMIN --device /dev/net/tun`) |
+| Direct GRE | همان‌ها، به‌علاوهٔ ماژول `ip_gre` در هستهٔ سیستم‌عامل | کرنل میزبان |
+| همهٔ ردیف‌های Direct | سرور ایران باید مستقیم به آدرس این کانتینر برسد (بستهٔ خام، هر پورت) | شبکه‌ای که جلوی کانتینر است: پشت پراکسی یا NAT این ردیف‌ها نمی‌توانند کار کنند |
+
+بدون `NET_ADMIN` و `/dev/net/tun` لاگ برای ردیف‌های Direct xDi، xDi + FEC، SNI و GRE پیام `/dev/net/tun does not exist` یا `Operation not permitted` می‌دهد و آن‌ها *Down* می‌شوند. این محدودیت میزبان است، نه بستهٔ نصب‌نشده.
+
 ---
 
 ## تنظیم پورت‌ها
@@ -609,7 +625,7 @@ fly machine list                                     # باید دقیقاً ی�
 
 | فایل | کار |
 |---|---|
-| `Dockerfile` | دو مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، بعد ایمیج 3x-ui که `supervisor bash curl gawk xz` را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (`BP_HELPERS` از طریق `helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
+| `Dockerfile` | دو مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، بعد ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (`BP_HELPERS` از طریق `helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
 | `helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را همان‌طور که `BP_HELPERS` می‌گوید نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
 | `entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
 | `supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
@@ -619,7 +635,7 @@ fly machine list                                     # باید دقیقاً ی�
 | `rebecca.sha256` | چک‌سام دانلودهای نود و Xray |
 | `panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
 | `apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` (و `TUNNEL_NAME`، `TUNNEL_HOST`) اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
-| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
+| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
 | `fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
 | `fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
 | `fly.toml` | تنظیمات Fly.io: یک ماشین، بدون توقف خودکار، Volume روی `/etc/x-ui`. Railway آن را نادیده می‌گیرد |
