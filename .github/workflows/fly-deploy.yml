@@ -50,3 +50,5 @@ jobs:
           PANEL_PATH: ${{ secrets.PANEL_PATH }}
           PANEL_PASSWORD: ${{ secrets.PANEL_PASSWORD }}
           BACKPACK_VERSION: ${{ vars.BACKPACK_VERSION }}
+          XRAY_PANEL: ${{ vars.XRAY_PANEL }}
+          REBECCA_NODE_BUNDLE: ${{ secrets.REBECCA_NODE_BUNDLE }}

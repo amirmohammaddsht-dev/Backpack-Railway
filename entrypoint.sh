@@ -1,9 +1,33 @@
 #!/bin/bash
 
 echo "Starting Initialization for Backpack-Railway..."
-mkdir -p /etc/x-ui /etc/backpack
 
-if [ ! -f "/etc/x-ui/x-ui.db" ]; then
+# What runs Xray next to BackPack: XRAY_PANEL=sanaei (the default: the 3x-ui panel, here) or
+# rebecca (only rebecca-node, managed by a Rebecca panel on another server).
+# A value that is neither stops the container, so a typing mistake never starts the other one.
+case "$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
+    ''|sanaei|3x-ui|3xui|x-ui|xui) XRAY_PANEL=sanaei ;;
+    rebecca|rebecca-node)          XRAY_PANEL=rebecca ;;
+    *)  echo "ERROR: XRAY_PANEL is '$XRAY_PANEL'. Set it to sanaei (the default) or rebecca."
+        exit 1 ;;
+esac
+export XRAY_PANEL
+echo "Panel: $XRAY_PANEL (variable XRAY_PANEL)"
+
+mkdir -p /etc/x-ui /etc/backpack /etc/supervisor/panel.d
+# 3x-ui and the Rebecca node both keep their data here; without a volume it is gone at the
+# next deploy.
+if ! grep -qs ' /etc/x-ui ' /proc/mounts; then
+    echo "WARNING: no volume is mounted at /etc/x-ui - 3x-ui users and settings (or the Rebecca node's files) are LOST at the next deploy."
+fi
+
+# supervisord runs the programs of exactly one of the two.
+rm -f /etc/supervisor/panel.d/*.conf
+cp "/usr/local/share/backpack-railway/panel-$XRAY_PANEL.conf" /etc/supervisor/panel.d/
+
+if [ "$XRAY_PANEL" = rebecca ]; then
+    echo "Rebecca node mode: no panel runs here; your Rebecca panel manages this node on port ${REBECCA_NODE_PORT:-62050} (REBECCA_NODE_PORT), through the tunnel or directly (REBECCA_NODE_PUBLIC=true)."
+elif [ ! -f "/etc/x-ui/x-ui.db" ]; then
     echo "Creating new database with admin/admin on port 2053..."
     cd /app && ./x-ui setting -username admin -password admin -port 2053
 else
