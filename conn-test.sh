@@ -59,6 +59,29 @@ if [ -z "$token" ]; then
     exit 1
 fi
 
+# What some of the test's rows need from the host. The image installs the tools (the helpers,
+# iproute2); only the host can grant these, so say which it grants and the rows that depend on
+# them: a row that comes out Down or Skipped on the Iran server can then be traced here.
+#   raw sockets (CAP_NET_RAW)           PCK, Direct PCK, Spoof
+#   CAP_NET_ADMIN and /dev/net/tun      Direct xDi, xDi + FEC, SNI (GRE also: the kernel's ip_gre)
+host_check() {
+    local eff raw=no admin=no tun=no
+    eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+    if [ -n "$eff" ]; then
+        (( (0x$eff >> 13) & 1 )) && raw=yes
+        (( (0x$eff >> 12) & 1 )) && admin=yes
+    fi
+    [ -c /dev/net/tun ] && tun=yes
+    echo "$LOG This host gives the container: raw sockets $raw (PCK, Spoof) | NET_ADMIN $admin and /dev/net/tun $tun (xDi, SNI, GRE)."
+    if [ "$raw" = no ]; then
+        echo "$LOG   No raw sockets: the PCK and Spoof rows will fail or be skipped; this host does not allow them."
+    fi
+    if [ "$admin" = no ] || [ "$tun" = no ]; then
+        echo "$LOG   Without NET_ADMIN and /dev/net/tun the Direct xDi, xDi + FEC, SNI and GRE rows will be Down. Only the host can grant them (Docker: --cap-add NET_ADMIN --device /dev/net/tun); no setting in this image can."
+    fi
+}
+host_check
+
 echo "$LOG Running the connection test from TEST_LINK. It can take several minutes; the Iran server must still have the test open."
 
 # Only the link itself is handed over. BackPack's output is prefixed so that it can be told

@@ -181,6 +181,7 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or `internal_port` in `fly.toml`) must match |
 | `BACKPACK_VERSION` | No | `latest` | BackPack version used at build time, e.g. `v1.8.5` |
+| `BP_HELPERS` | No | `naive,xray` | BackPack's protocol helpers, installed while the image is **built**: `naive,xray` (NaiveProxy + sing-box + Xray), `naive` (NaiveProxy + sing-box), `xray`, or empty for none. The Connection Test needs them for **Naive / HTTP2**, **XHTTP / TLS** and **REALITY / Vision**; without them those rows are *Skipped*. The build fails if one cannot be installed. See [Protocol helpers](#protocol-helpers-bp_helpers) |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
 | `REBECCA_NODE_BUNDLE` | In node mode | empty | The **Node install bundle** your Rebecca panel gives for this node, whole: certificate and private key. See [Setting up the Rebecca node](#setting-up-the-rebecca-node). **Keep it secret.** |
 | `REBECCA_NODE_PORT` | No | `62050` | Node mode only. The port the node listens on: the one the panel connects to, the one a Railway TCP Proxy must point at, the one the tunnel forwards to. A number from `1` to `65535`; not `62051` (Xray's API, used by the node itself) and not `PANEL_PORT` |
@@ -189,6 +190,15 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 - An invalid `PANEL_*` value is ignored and the reason is printed in the log.
 - If you leave `PANEL_PATH` or `PANEL_PASSWORD` unset, a **new value is generated on every deploy or restart** and printed once in the log (on Fly.io: `fly logs`), between two `=====` lines.
 - Every deploy (and every restart) starts with a fresh container filesystem and rebuilds the tunnel from `TUNNEL_LINK`. If you change something on the Iran server (ports, transport), get a new link from `Manage → Setup Link`, put it in `TUNNEL_LINK` and deploy again (on Fly.io: `fly secrets set TUNNEL_LINK='backpack://...' -a <app>`, which redeploys the machine so the new value takes effect).
+
+### Protocol helpers (`BP_HELPERS`)
+
+For its HTTPS-based transports BackPack's Connection Test needs three helper programs: NaiveProxy and sing-box for **Naive / HTTP2**, and Xray for **XHTTP / TLS** and **REALITY / Vision**. Without them those rows are *Skipped*. This image installs them while it is built, so they are there at every start.
+
+- **`BP_HELPERS=naive,xray`** (the default) installs all three. `naive` installs NaiveProxy and sing-box, `xray` only Xray, an empty value none. Any other value stops the build with a message. It is read at **build** time: change it in Railway → Variables and the service is rebuilt (on Fly.io the default is used, because `fly-deploy.sh` does not pass it; locally use `--build-arg BP_HELPERS=...`).
+- They are the releases BackPack itself pins, checked against their SHA256 and placed in `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/`, the only place BackPack looks. BackPack's own `install.sh` is not run here (it refuses NaiveProxy on Alpine); `helpers.sh` does the same step. NaiveProxy and sing-box are built for glibc, so the image also carries a small glibc runtime (about 3.6 MB).
+- The **build fails** if a download fails, a checksum differs, or a helper is missing or does not run, so an image without its helpers is never deployed.
+- **To check a deployment:** the end of the build log and the start of the deploy log show `[helpers] OK naive …`, `OK sing-box …` and `OK xray …`. A `[helpers] WARNING … probably pins another version` means a newer BackPack expects other helper versions: set `BACKPACK_VERSION` to `v2.0.0` (the release `helpers.sh` was written for) or update the pins at the top of `helpers.sh`.
 
 ---
 
@@ -335,6 +345,23 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - The test runs again at every start of the container. If `TEST_LINK` is still set after the test on the Iran server has ended, the log only says that the test did not complete.
 - For a clean measurement, test before the real tunnel exists (leave `TUNNEL_LINK` empty): a tunnel that is already running shares the same connection and can disturb the numbers.
 - The test link carries the test's secret: keep it in Variables or secrets like `TUNNEL_LINK`, and not in your fork.
+- The rows **Naive / HTTP2**, **XHTTP / TLS** and **REALITY / Vision** need the helpers that `BP_HELPERS` installs (on by default, see [Protocol helpers](#protocol-helpers-bp_helpers)). If they are still *Skipped*, look for the `[helpers]` lines in the log.
+
+### What each row needs
+
+The image brings everything a container can bring. A few rows also need something that only the host, or the Iran server, can give. The first `[connection-test]` line of the log says what this host grants.
+
+| Row | Needs | From where |
+|---|---|---|
+| TCP, TCP MUX, Stealth, WS, WSS, WS MUX, WSS MUX, KCP FEC, QUIC, UDP | nothing special | any container |
+| Naive / HTTP2, XHTTP / TLS | the helpers (sing-box + NaiveProxy, Xray) | this image: `BP_HELPERS` (default `naive,xray`) |
+| REALITY / Vision | Xray, and a cover site that works | Xray: this image. The cover is chosen by the **Iran server**: it tries `www.microsoft.com`, `www.bing.com` and `www.apple.com` and skips the row, saying why, if none works from there. Nothing here changes that |
+| PCK, Direct PCK, Spoof | raw sockets (`CAP_NET_RAW`) | Docker grants it by default |
+| Direct xDi, xDi + FEC, SNI | `NET_ADMIN` and `/dev/net/tun`, plus `ip` and `tc` | `ip` and `tc` (iproute2): this image. The capability and the device: only the host (Docker: `--cap-add NET_ADMIN --device /dev/net/tun`) |
+| Direct GRE | the same, plus the kernel's `ip_gre` module | the host's kernel |
+| every Direct row | the Iran server must reach this container's address directly (raw packets, any port) | the network in front of the container: behind a proxy or NAT these rows cannot work |
+
+Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exist` or `Operation not permitted` for the Direct xDi, xDi + FEC, SNI and GRE rows, and they come out *Down*. That is the host's limit, not a missing package.
 
 ---
 
@@ -510,8 +537,9 @@ fly machine list                                     # must show exactly ONE mac
 
 | File | Role |
 |---|---|
-| `Dockerfile` | Starts from the 3x-ui image, installs `supervisor bash curl gawk`, downloads the BackPack binary (verified with `SHA256SUMS`) and `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
-| `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), runs `panel-config.sh`, then `exec supervisord` |
+| `Dockerfile` | Two stages: a throw-away Debian stage that supplies a small glibc runtime, then the 3x-ui image, which installs `supervisor bash curl gawk xz` and the real `ip`, `tc`, `ss` and `ping` (iproute2, iputils: the Connection Test's GRE, xDi and SNI rows call them), downloads the BackPack binary (verified with `SHA256SUMS`), installs BackPack's helpers (`BP_HELPERS`, through `helpers.sh`; the build fails if one is missing), downloads `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
+| `helpers.sh` | Installs and checks BackPack's helpers (NaiveProxy, sing-box, Xray) as `BP_HELPERS` asks: the releases BackPack pins, SHA256-checked, into `/usr/local/lib/backpack/helpers/`. `install` and `verify` run during the build (a failure fails the build); `verify` runs again at every start and prints the `[helpers]` lines |
+| `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), reports the helpers (`helpers.sh verify`, never stops the container), runs `panel-config.sh`, then `exec supervisord` |
 | `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
 | `panel-sanaei.conf` / `panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
 | `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE` and `REBECCA_NODE_PORT`, saves the bundle in the volume (mode `0600`) and runs `rebecca-node` |
@@ -519,7 +547,7 @@ fly machine list                                     # must show exactly ONE mac
 | `rebecca.sha256` | Checksums of the node and Xray downloads |
 | `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
 | `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK` (and `TUNNEL_NAME`, `TUNNEL_HOST`). Exit code `4` ("created but not connected yet") counts as success |
-| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message) and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
+| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message), first logging what this host grants (raw sockets, `NET_ADMIN`, `/dev/net/tun`), and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
 | `fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
 | `fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
 | `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |
@@ -561,6 +589,7 @@ cd Backpack-Railway
 
 docker build -t backpack-railway .
 # pin a version: docker build --build-arg BACKPACK_VERSION=v1.8.5 -t backpack-railway .
+# helpers (default naive,xray; empty = none): docker build --build-arg BP_HELPERS=xray -t backpack-railway .
 
 # add  -e XRAY_PANEL=rebecca -e REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"  to run a Rebecca node
 docker run --rm -it \

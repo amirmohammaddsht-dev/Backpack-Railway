@@ -219,10 +219,20 @@ BackPack را هم هر بار که build شود، آخرین ریلیز رسم�
 | `PANEL_PASSWORD` | توصیه می‌شود | تصادفی | رمز پنل BackPack، ۸ تا ۱۲۸ کاراکتر |
 | `PANEL_PORT` | نه | `7777` | پورت پنل BackPack. Target Port دامنهٔ Railway (یا `internal_port` در `fly.toml`) باید همین باشد |
 | `BACKPACK_VERSION` | نه | `latest` | ورژن BackPack برای build، مثلاً `v1.8.5` |
+| `BP_HELPERS` | نه | `naive,xray` | هسته‌های کمکی BackPack که موقع **build** نصب می‌شوند: `naive,xray` (NaiveProxy + sing-box + Xray)، `naive` (NaiveProxy + sing-box)، `xray`، یا خالی برای هیچ‌کدام. «تست اتصال» برای ردیف‌های **Naive / HTTP2**، **XHTTP / TLS** و **REALITY / Vision** به آن‌ها نیاز دارد؛ بدون آن‌ها این ردیف‌ها *Skipped* می‌شوند. اگر یکی نصب نشود build خطا می‌دهد. [BP_HELPERS](#bp_helpers) |
 
 - مقدار نامعتبر `PANEL_*` نادیده گرفته می‌شود و دلیلش در لاگ می‌آید.
 - اگر `PANEL_PATH` یا `PANEL_PASSWORD` را نگذاری، **با هر دیپلوی یا ری‌استارت مقدار تازه‌ای** ساخته می‌شود و فقط یک بار در لاگ (در Fly.io: `fly logs`) بین دو خط `=====` چاپ می‌شود.
 - با هر دیپلوی (و هر ری‌استارت) فایل‌سیستم کانتینر از نو ساخته می‌شود و تونل از روی `TUNNEL_LINK` دوباره ساخته می‌شود. اگر روی سرور ایران چیزی را عوض کردی (پورت‌ها، ترنسپورت)، لینک تازه را از `Manage ← Setup Link` بگیر، در `TUNNEL_LINK` بگذار و دوباره دیپلوی کن (روی Fly.io: `fly secrets set TUNNEL_LINK='backpack://...' -a <app>` که برای اعمال مقدار تازه ماشین را دوباره دیپلوی می‌کند).
+
+### `BP_HELPERS`
+
+«تست اتصال» BackPack برای ترنسپورت‌های مبتنی بر HTTPS به سه برنامهٔ کمکی نیاز دارد: NaiveProxy و sing-box برای **Naive / HTTP2** و Xray برای **XHTTP / TLS** و **REALITY / Vision**. بدون آن‌ها این ردیف‌ها *Skipped* می‌شوند. این ایمیج همه را موقع build نصب می‌کند، پس در هر بار بالا آمدن کانتینر آماده‌اند.
+
+- **`BP_HELPERS=naive,xray`** (پیش‌فرض) هر سه را نصب می‌کند. `naive` یعنی NaiveProxy و sing-box، `xray` فقط Xray، و مقدار خالی یعنی هیچ‌کدام. هر مقدار دیگر build را با پیام خطا متوقف می‌کند. مقدارش موقع **build** خوانده می‌شود: در Railway ← Variables عوضش کنی سرویس دوباره build می‌شود (روی Fly.io مقدار پیش‌فرض استفاده می‌شود چون `fly-deploy.sh` آن را نمی‌فرستد؛ محلی: `--build-arg BP_HELPERS=...`).
+- همان ریلیزهایی هستند که خود BackPack ثابت (pin) کرده؛ با SHA256 بررسی می‌شوند و در `/usr/local/lib/backpack/helpers/<tool>/<version>-<arch>/` می‌روند، تنها جایی که BackPack نگاه می‌کند. `install.sh` خود BackPack اینجا اجرا نمی‌شود (روی Alpine نصب NaiveProxy را رد می‌کند)؛ `helpers.sh` همان کار را می‌کند. NaiveProxy و sing-box برای glibc ساخته شده‌اند، برای همین ایمیج یک glibc کوچک (حدود ۳٫۶ مگابایت) هم دارد.
+- اگر دانلودی خطا بدهد، checksum نخواند، یا یکی از هسته‌ها نباشد یا اجرا نشود، **build خطا می‌دهد**؛ پس ایمیجی بدون هسته‌ها هرگز دیپلوی نمی‌شود.
+- **برای اطمینان از یک دیپلوی:** ته لاگ build و ابتدای لاگ دیپلوی خط‌های `[helpers] OK naive …` و `OK sing-box …` و `OK xray …` را نشان می‌دهند. اگر `[helpers] WARNING … probably pins another version` دیدی، یعنی BackPack تازه‌تر ورژن دیگری از هسته‌ها می‌خواهد: `BACKPACK_VERSION` را `v2.0.0` بگذار (ریلیزی که `helpers.sh` برایش نوشته شده) یا pinهای بالای `helpers.sh` را به‌روز کن.
 
 ---
 
@@ -409,6 +419,23 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 - تست با هر شروع کانتینر دوباره اجرا می‌شود. اگر بعد از تمام شدن تست در ایران هنوز `TEST_LINK` سر جایش باشد، لاگ فقط می‌گوید تست کامل نشد.
 - برای اندازه‌گیری تمیز، تست را قبل از ساختن تونل اصلی بزن (`TUNNEL_LINK` خالی باشد)؛ تونلی که از قبل کار می‌کند از همان اتصال استفاده می‌کند و می‌تواند اعداد را به هم بزند.
 - لینک تست رازِ همان تست را دارد؛ مثل `TUNNEL_LINK` فقط در Variables یا secretها نگهش دار، نه در Fork.
+- ردیف‌های **Naive / HTTP2**، **XHTTP / TLS** و **REALITY / Vision** به هسته‌هایی نیاز دارند که `BP_HELPERS` نصب می‌کند (به‌طور پیش‌فرض روشن است، [BP_HELPERS](#bp_helpers)). اگر باز هم *Skipped* بودند، در لاگ دنبال خط‌های `[helpers]` بگرد.
+
+### هر ردیف چه چیزی لازم دارد
+
+ایمیج هر چیزی را که یک کانتینر می‌تواند بیاورد می‌آورد. چند ردیف چیزی هم لازم دارند که فقط **میزبان** (هاست) یا **سرور ایران** می‌تواند بدهد. اولین خط `[connection-test]` در لاگ می‌گوید این میزبان چه چیزی به کانتینر داده است.
+
+| ردیف | چه چیزی لازم دارد | از کجا |
+|---|---|---|
+| TCP، TCP MUX، Stealth، WS، WSS، WS MUX، WSS MUX، KCP FEC، QUIC، UDP | چیز خاصی نه | هر کانتینری |
+| Naive / HTTP2، XHTTP / TLS | هسته‌های کمکی (sing-box + NaiveProxy، Xray) | همین ایمیج: `BP_HELPERS` (پیش‌فرض `naive,xray`) |
+| REALITY / Vision | Xray و یک سایت پوششی (cover) که کار کند | Xray: همین ایمیج. cover را **سرور ایران** انتخاب می‌کند: `www.microsoft.com`، `www.bing.com` و `www.apple.com` را امتحان می‌کند و اگر هیچ‌کدام از آنجا کار نکرد، ردیف را با ذکر دلیل Skipped می‌کند. چیزی در این ایمیج این را عوض نمی‌کند |
+| PCK، Direct PCK، Spoof | سوکت خام (`CAP_NET_RAW`) | Docker به‌طور پیش‌فرض می‌دهد |
+| Direct xDi، xDi + FEC، SNI | `NET_ADMIN` و `/dev/net/tun` و همچنین `ip` و `tc` | `ip` و `tc` (iproute2): همین ایمیج. دسترسی و دستگاه `tun`: فقط میزبان (در Docker: `--cap-add NET_ADMIN --device /dev/net/tun`) |
+| Direct GRE | همان‌ها، به‌علاوهٔ ماژول `ip_gre` در هستهٔ سیستم‌عامل | کرنل میزبان |
+| همهٔ ردیف‌های Direct | سرور ایران باید مستقیم به آدرس این کانتینر برسد (بستهٔ خام، هر پورت) | شبکه‌ای که جلوی کانتینر است: پشت پراکسی یا NAT این ردیف‌ها نمی‌توانند کار کنند |
+
+بدون `NET_ADMIN` و `/dev/net/tun` لاگ برای ردیف‌های Direct xDi، xDi + FEC، SNI و GRE پیام `/dev/net/tun does not exist` یا `Operation not permitted` می‌دهد و آن‌ها *Down* می‌شوند. این محدودیت میزبان است، نه بستهٔ نصب‌نشده.
 
 ---
 
@@ -598,8 +625,9 @@ fly machine list                                     # باید دقیقاً ی�
 
 | فایل | کار |
 |---|---|
-| `Dockerfile` | از ایمیج 3x-ui شروع می‌کند، `supervisor bash curl gawk` را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) و `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
-| `entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، `panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
+| `Dockerfile` | دو مرحله: یک مرحلهٔ موقت Debian که یک glibc کوچک می‌دهد، بعد ایمیج 3x-ui که `supervisor bash curl gawk xz` و `ip`، `tc`، `ss` و `ping` واقعی (iproute2 و iputils؛ ردیف‌های GRE، xDi و SNI در تست اتصال صدایشان می‌کنند) را نصب می‌کند، باینری BackPack (تأیید با `SHA256SUMS`) را دانلود می‌کند، هسته‌های کمکی BackPack را نصب می‌کند (`BP_HELPERS` از طریق `helpers.sh`؛ اگر یکی نباشد build خطا می‌دهد)، `rebecca-node` و Xray (ورژن ثابت، تأیید با `rebecca.sha256`) را دانلود می‌کند و اسکریپت‌ها را کپی می‌کند |
+| `helpers.sh` | هسته‌های کمکی BackPack (NaiveProxy، sing-box، Xray) را همان‌طور که `BP_HELPERS` می‌گوید نصب و بررسی می‌کند: ریلیزهایی که BackPack ثابت کرده، با SHA256، در `/usr/local/lib/backpack/helpers/`. `install` و `verify` موقع build اجرا می‌شوند (خطا یعنی خطای build)؛ `verify` با هر شروع دوباره اجرا می‌شود و خط‌های `[helpers]` را چاپ می‌کند |
+| `entrypoint.sh` | `XRAY_PANEL` را می‌خواند و همان حالت را آماده می‌کند (3x-ui: دیتابیس و پورت `2053` که با هر شروع دوباره تنظیم می‌شود)، وضعیت هسته‌ها را گزارش می‌دهد (`helpers.sh verify`؛ کانتینر را هیچ‌وقت متوقف نمی‌کند)، `panel-config.sh` را اجرا می‌کند، بعد `exec supervisord` |
 | `supervisord.conf` | برنامه‌ها: `backpack-webui`، `backpack-monitor` و `tunnel-setup` و `connection-test` (هر دو یک‌بار مصرف)؛ فایل پنلِ انتخاب‌شده را هم می‌خواند |
 | `panel-sanaei.conf` / `panel-rebecca.conf` | برنامهٔ هر حالت: `x-ui`، یا `rebecca-node` |
 | `rebecca-node.py` | `REBECCA_NODE_BUNDLE` و `REBECCA_NODE_PORT` را بررسی می‌کند، بسته را در Volume ذخیره می‌کند (مجوز `0600`) و `rebecca-node` را اجرا می‌کند |
@@ -607,7 +635,7 @@ fly machine list                                     # باید دقیقاً ی�
 | `rebecca.sha256` | چک‌سام دانلودهای نود و Xray |
 | `panel-config.sh` | از `PANEL_*` فایل `/etc/backpack/webui.json` را می‌نویسد (اتمی، مجوز `0600`) و در نبودشان مقدار تصادفی می‌سازد |
 | `apply-link.sh` | `backpack link apply` را با `TUNNEL_LINK` (و `TUNNEL_NAME`، `TUNNEL_HOST`) اجرا می‌کند. کد خروج `4` («ساخته شد ولی هنوز وصل نشده») را موفقیت حساب می‌کند |
-| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
+| `conn-test.sh` | `backpack link apply` را با لینک تست اتصال `TEST_LINK` اجرا می‌کند (اول چک می‌کند واقعاً لینک تست باشد تا مقدار اشتباه پیام روشن بگیرد)، اول در لاگ می‌نویسد این میزبان چه چیزی می‌دهد (سوکت خام، `NET_ADMIN`، `/dev/net/tun`) و خروجی را با `[connection-test]` شروع می‌کند. بدون `TEST_LINK` فقط همین را می‌گوید |
 | `fake_systemctl.sh` | جایگزین `systemctl` برای کانتینر بدون systemd |
 | `fake_journalctl.sh` | جایگزین `journalctl`؛ لاگ‌ها را از `/var/log` می‌خواند تا صفحهٔ Logs پنل کار کند |
 | `fly.toml` | تنظیمات Fly.io: یک ماشین، بدون توقف خودکار، Volume روی `/etc/x-ui`. Railway آن را نادیده می‌گیرد |
@@ -649,6 +677,7 @@ cd Backpack-Railway
 
 docker build -t backpack-railway .
 # ورژن مشخص: docker build --build-arg BACKPACK_VERSION=v1.8.5 -t backpack-railway .
+# هسته‌های کمکی (پیش‌فرض naive,xray؛ خالی = هیچ‌کدام): docker build --build-arg BP_HELPERS=xray -t backpack-railway .
 # برای نود ربکا این را اضافه کن:  -e XRAY_PANEL=rebecca -e REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
 
 docker run --rm -it \
