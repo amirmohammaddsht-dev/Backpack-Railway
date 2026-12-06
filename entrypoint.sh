@@ -40,8 +40,32 @@ fi
 # helpers are missing, so this never stops the container.
 /usr/local/bin/helpers.sh verify || echo "WARNING: a BackPack helper is missing or does not run (see [helpers] above): the Connection Test will skip the rows that need it."
 
+# Two small always-on programs can be switched off to save memory: each holds about 25 MB when idle,
+# and Railway bills memory by the second (roughly $0.25 per month for each). Both run by default.
+#   BACKPACK_WEBUI=false    no BackPack web panel (nothing listens on PANEL_PORT)
+#   BACKPACK_MONITOR=false  no watchdog, alerts or Telegram bot (supervisord still restarts a tunnel
+#                           whose process exits; only the "running but not connected" case is not healed)
+# supervisord.conf reads the result from BACKPACK_WEBUI_AUTOSTART / BACKPACK_MONITOR_AUTOSTART.
+onoff() {   # <variable name> <value> -> true or false; a value that is neither keeps the default (on)
+    case "$(printf '%s' "$2" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')" in
+        ''|1|true|yes|on|enable|enabled) echo true ;;
+        0|false|no|off|disable|disabled) echo false ;;
+        *)  echo "WARNING: $1 is '$2'. Use true or false; keeping it on." >&2; echo true ;;
+    esac
+}
+BACKPACK_WEBUI_AUTOSTART=$(onoff BACKPACK_WEBUI "${BACKPACK_WEBUI:-}")
+BACKPACK_MONITOR_AUTOSTART=$(onoff BACKPACK_MONITOR "${BACKPACK_MONITOR:-}")
+export BACKPACK_WEBUI_AUTOSTART BACKPACK_MONITOR_AUTOSTART
+
 # BackPack web panel: write its settings (path, password, port) from the PANEL_* variables.
-/usr/local/bin/panel-config.sh
+if [ "$BACKPACK_WEBUI_AUTOSTART" = true ]; then
+    /usr/local/bin/panel-config.sh
+else
+    echo "[panel] BackPack web panel is off (BACKPACK_WEBUI=false): nothing listens on its port. PANEL_PATH / PANEL_PASSWORD are not used."
+fi
+if [ "$BACKPACK_MONITOR_AUTOSTART" = false ]; then
+    echo "[monitor] BackPack watchdog is off (BACKPACK_MONITOR=false)."
+fi
 
 # The tunnel itself is built by the tunnel-setup program (apply-link.sh) once
 # supervisord is up, because it needs supervisord to run the tunnel process.

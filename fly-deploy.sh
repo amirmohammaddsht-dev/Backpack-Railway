@@ -27,6 +27,13 @@
 #                     (in GitHub Actions the default is backpack-<repository owner>)
 #   FLY_REGION        Fly region code (default: fra; an app that already has machines keeps their region)
 #   FLY_ORG           organization the app is created in (default: personal)
+#   FLY_VM_MEMORY     memory of the machine in MB: 256, 512, 1024 or 2048 (default: 512).
+#                     Fly bills the memory you RESERVE for every second the machine runs, about
+#                     $6 per GB per month, so 256 instead of 512 saves about $1.50 a month.
+#                     512 is right for the 3x-ui panel (Railway measured ~430 MB average and
+#                     ~540 MB peak for 3x-ui + Xray + BackPack). A Rebecca node alone measured
+#                     ~125 MB average and ~200 MB peak, so 256 can do there. It is not tested on
+#                     Fly.io: if the machine restarts with "out of memory", go back to 512.
 
 set -euo pipefail
 
@@ -67,7 +74,16 @@ REGION_GIVEN=no
 if [ -n "${FLY_REGION:-}" ]; then REGION_GIVEN=yes; fi
 ORG=${FLY_ORG:-personal}
 
-say "App: $APP   region: $REGION   organization: $ORG"
+# Memory is the part of the bill you choose (see FLY_VM_MEMORY above).
+VM_MEMORY=${FLY_VM_MEMORY:-512}
+if ! printf '%s' "$VM_MEMORY" | grep -Eq '^[0-9]+$' || [ "$VM_MEMORY" -lt 256 ] || [ "$VM_MEMORY" -gt 2048 ] || [ $((VM_MEMORY % 256)) -ne 0 ]; then
+    die "FLY_VM_MEMORY is '$VM_MEMORY'. Use 256, 512, 1024 or 2048 (MB)."
+fi
+if [ "$VM_MEMORY" -lt 512 ] && [ "$panel" != rebecca ]; then
+    say "WARNING: FLY_VM_MEMORY=$VM_MEMORY is meant for a Rebecca node (XRAY_PANEL=rebecca). The 3x-ui panel with Xray needs about 430-540 MB: keep 512 for it."
+fi
+
+say "App: $APP   region: $REGION   organization: $ORG   memory: ${VM_MEMORY} MB"
 
 # --- 1. the app --------------------------------------------------------------------------------
 if "$FLY" status --app "$APP" >/dev/null 2>&1; then
@@ -133,10 +149,12 @@ fi
 # A copy of fly.toml carries your app name and region, so the file itself stays untouched.
 CFG=fly.deploy.toml
 trap 'rm -f "$CFG"' EXIT
-sed -e "s|^app = .*|app = \"$APP\"|" -e "s|^primary_region = .*|primary_region = \"$REGION\"|" fly.toml > "$CFG"
+sed -e "s|^app = .*|app = \"$APP\"|" -e "s|^primary_region = .*|primary_region = \"$REGION\"|" \
+    -e "s|^\([[:space:]]*memory = \).*|\1\"${VM_MEMORY}mb\"|" fly.toml > "$CFG"
 if ! grep -q "^app = \"$APP\"\$" "$CFG" || ! grep -q "^primary_region = \"$REGION\"\$" "$CFG"; then
     die "fly.toml must keep its top-level 'app = ...' and 'primary_region = ...' lines."
 fi
+grep -q "^[[:space:]]*memory = \"${VM_MEMORY}mb\"\$" "$CFG" || die "fly.toml must keep the 'memory = ...' line of its [[vm]] section."
 
 args=(deploy --config "$CFG" --app "$APP" --remote-only --ha=false)
 if [ -n "${BACKPACK_VERSION:-}" ]; then args+=(--build-arg "BACKPACK_VERSION=$BACKPACK_VERSION"); fi

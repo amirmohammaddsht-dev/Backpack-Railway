@@ -43,6 +43,7 @@ jobs:
           FLY_APP_NAME: ${{ inputs.app_name || vars.FLY_APP_NAME }}
           FLY_REGION: ${{ inputs.region || vars.FLY_REGION }}
           FLY_ORG: ${{ vars.FLY_ORG }}
+          FLY_VM_MEMORY: ${{ vars.FLY_VM_MEMORY }}
           TUNNEL_LINK: ${{ secrets.TUNNEL_LINK }}
           TEST_LINK: ${{ secrets.TEST_LINK }}
           TUNNEL_NAME: ${{ vars.TUNNEL_NAME }}
