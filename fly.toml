@@ -22,6 +22,9 @@
 #     take the tunnel away from each other, and each has its own empty 3x-ui database.
 #     --ha=false, plus the volume below, keeps it to one machine.
 #   * 512 MB + 512 MB swap: x-ui, xray and BackPack are tight in the 256 MB default.
+#     Fly bills the memory you reserve, about $6 per GB per month: a Rebecca node alone is far
+#     smaller, so fly-deploy.sh can set 256 with FLY_VM_MEMORY=256 (it rewrites the `memory` line
+#     of its own copy of this file; by hand, edit the line in [[vm]] below).
 
 app = "CHANGE-ME-unique-app-name"
 primary_region = "fra"            # any Fly region code; keep the volume in the same one

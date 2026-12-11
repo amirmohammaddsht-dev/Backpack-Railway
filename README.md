@@ -25,6 +25,7 @@ This repository is **unofficial** and is not BackPack itself: at build time it o
 - [Testing the connection](#testing-the-connection)
 - [Port forwarding](#port-forwarding)
 - [Persistence](#persistence)
+- [Costs](#costs)
 - [Fly.io and Blitz.cloud](#flyio-and-blitzcloud)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
@@ -180,6 +181,8 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 | `PANEL_PATH` | Recommended | random | Secret path of the BackPack panel, 8–64 characters from `A-Z a-z 0-9 _ -` |
 | `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
 | `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or `internal_port` in `fly.toml`) must match |
+| `BACKPACK_WEBUI` | No | `true` | `false` does not start the BackPack web panel (about 25 MB of RAM; nothing listens on `PANEL_PORT`, so point the domain at `2053`). See [Costs](#costs) |
+| `BACKPACK_MONITOR` | No | `true` | `false` does not start BackPack's watchdog, alerts and Telegram bot (about 25 MB of RAM). supervisord still restarts a tunnel whose process exits. See [Costs](#costs) |
 | `BACKPACK_VERSION` | No | `latest` | BackPack version used at build time, e.g. `v1.8.5` |
 | `BP_HELPERS` | No | `naive,xray` | BackPack's protocol helpers, installed while the image is **built**: `naive,xray` (NaiveProxy + sing-box + Xray), `naive` (NaiveProxy + sing-box), `xray`, or empty for none. The Connection Test needs them for **Naive / HTTP2**, **XHTTP / TLS** and **REALITY / Vision**; without them those rows are *Skipped*. The build fails if one cannot be installed. See [Protocol helpers](#protocol-helpers-bp_helpers) |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
@@ -405,6 +408,31 @@ On every platform, `entrypoint.sh` sets the 3x-ui panel port back to `2053` at e
 
 ---
 
+## Costs
+
+How each platform charges for this project, and where you can save. Prices checked on 2026-12-06 ([Railway](https://docs.railway.com/pricing), [Fly.io](https://fly.io/pricing)); check them again before you decide.
+
+| | Railway | Fly.io |
+|---|---|---|
+| Compute | What the container **really uses**, per second: RAM $10 / GB / month, CPU $20 / vCPU / month. An idle container costs little | The machine's **size**, busy or idle, per second: shared-cpu-1x 256 MB is $2.19 / month in Ashburn, more RAM is $6 / GB / month, and each region has a multiplier (Ashburn 1.0, Amsterdam 1.038, Frankfurt 1.154). So 512 MB is about $3.69 in Ashburn and $4.26 in Frankfurt |
+| Traffic out | $0.05 / GB | $0.02 / GB (North America, Europe), $0.04 (Asia Pacific, Oceania, South America), $0.12 (Africa, India). Inbound is free |
+| Volume | $0.15 / GB / month | $0.15 / GB / month, billed on the size you create (1 GB here); the first 10 GB of snapshots are free |
+| Fixed part | Hobby plan: $5 / month, which includes $5 of usage, so you never pay less than $5 | Free plan: the first $5 of usage each month is free; after that pay as you go, no minimum |
+| Builds | Free (so the helpers' extra image size costs nothing) | |
+
+All of this container's traffic is billed as traffic out: what the tunnel sends back towards Iran, and what Xray sends to the internet.
+
+One deployment, measured on Railway over three days (your numbers will differ): the 3x-ui + Xray + BackPack stack used about **430 MB** of RAM (peak 540 MB) and 0.04 vCPU, and sent about 10 GB a day out; a Rebecca node alone used about **125 MB** (peak 200 MB), 0.003 vCPU and under 1 GB in three days. BackPack's web panel and its watchdog hold about 25 MB each when idle.
+
+Where to save:
+
+- **Traffic is usually the biggest line.** The same 100 GB costs $5 on Railway and $2 on Fly.io (North America and Europe rate). For a busy server Fly.io is cheaper; for a quiet one the fixed part decides: Railway's $5 minimum against Fly.io's free $5.
+- **Railway: use less memory**, because RAM is what you pay for around the clock. The Rebecca node needs about 300 MB less than the 3x-ui stack (`XRAY_PANEL=rebecca`). `BACKPACK_WEBUI=false` and `BACKPACK_MONITOR=false` turn off BackPack's web panel and its watchdog: about $0.25 a month each, and you lose that panel and the watchdog's "running but not connected" repair, so most people keep them. Keep Replicas at 1 and the Volume at its small default.
+- **Fly.io: pick the size.** You pay for the memory you reserve. `FLY_VM_MEMORY=256` (instead of 512) saves about $1.50 a month and is meant for a Rebecca node only; the 3x-ui stack needs 512. It has not been tested on Fly.io: if the machine restarts for lack of memory, go back to 512. Regions near Ashburn or Amsterdam are about 10 % cheaper than Frankfurt for compute, but the distance to your Iran server changes the speed.
+- **Fly.io traffic rates are unclear for Iran.** Fly's docs say traffic is billed at the rate of the region it leaves, its pricing page says by destination, and neither lists the Middle East. Look at your first invoice before you move a busy server.
+
+---
+
 ## Fly.io and Blitz.cloud
 
 Railway needs nothing special. On other platforms the tunnel can drop because the platform stops the app, or because its rules do not allow this kind of program.
@@ -436,7 +464,7 @@ Fly stops a machine that receives no incoming web traffic, and a first deploy cr
 
 4. Open **Actions → Deploy to Fly.io → Run workflow**. It creates the app (`backpack-<your GitHub name>`) and the volume, sets the secrets, deploys one machine and checks that it stays one. The end of the log shows your addresses.
 
-Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `TUNNEL_NAME`, `TUNNEL_HOST`, `BACKPACK_VERSION`, `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
+Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `FLY_VM_MEMORY` (`512` by default; `256` is meant for a Rebecca node only, see [Costs](#costs)), `TUNNEL_NAME`, `TUNNEL_HOST`, `BACKPACK_VERSION`, `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
 
 #### From your computer
 
